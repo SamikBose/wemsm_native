@@ -36,7 +36,7 @@ CONFIG = Config(
                      ObservableSpec('rmsd_closed', 'ca_rmsd', reference='closed')],
         common_core=True, units='angstrom'),
 
-    msm=MSMParams(lag=1, scheme='w2', frame_weight_mapping='cluster'),
+    msm=MSMParams(lag=1, scheme='w2', frame_weight_mapping='normalized'),
 
     fe=FEParams(surfaces=[('tic1', 'tic2'), ('rmsd_open', 'rmsd_closed')],
                 weightings=['msm', 'revo'], bins=100, temperature=300.0),

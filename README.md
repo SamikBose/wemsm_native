@@ -196,7 +196,7 @@ like `runs`.
 | `tica/tica_<feat_tag>_lag<L>_dim<D>.pkl` | dict: `model` (deeptime TICA model), `tics` (list of `(n_cycles, n_walkers, D)`), `timescales` |
 | `cluster/kmeans_<tica_tag>_k<K>.pkl` | dict: `centers` `(K, D)`, `labels` (list of `(n_cycles, n_walkers)` ints) |
 | `properties/<run>__<name>.pkl` | `(n_cycles, n_walkers)` (or `(..., k)` for vector custom properties) |
-| `msm/msm_<msm_tag>.pkl` | dict: `counts` `(K, K)` `[to, from]`, `transmat` (column-stochastic), `revo_cluster_weights`, `msm_weights` `(K,)`, `trim_indices` (states in the main component) |
+| `msm/msm_<msm_tag>.pkl` | dict: `counts` `(K, K)` `[to, from]`, `transmat` (column-stochastic), `revo_cluster_weights`, `msm_weights` `(K,)`, `trim_indices` (states in the main component), `trim_transmat` (operator used for `msm_weights`) |
 | `msm/frame_weights_<msm_tag>_<mapping>.pkl` | dict: `frame_weights` (list of `(n_cycles, n_walkers)`), `run_labels` (run names, same order as `frame_weights`), `mapping` |
 | `msm/csn_full_<msm_tag>.gexf`, `msm/csn_trimmed_<msm_tag>.gexf` | CSN networks for Gephi (all states / main component) |
 | `fe/<system>_<x>_<y>_<weighting>[...].png` / `.npz` | plot, and arrays `F` (kcal/mol or −ln P, NaN = empty), `P`, `xedges`, `yedges` |
@@ -302,15 +302,15 @@ first to see the plan. Product names are:
   `w2w1`, windows with `w1 = 0` are skipped and reported. Each run's windows
   index only that run's labels and weights; the per-run counts are then
   summed.
-- **Stationary weights.** CSNAnalysis `trim()` then `calc_mult_weights()`.
+- **Stationary weights.** CSNAnalysis trims the counts and redirects exits to self-transitions. GTH elimination solves the resulting chain, and the solver checks the stationarity residual.
   States outside the main component get weight 0. There is no eigenvector
   fallback: a missing CSNAnalysis, an empty count matrix, failed trimming, or
   weights that are non-finite, negative or don't sum to 1 all raise `MSMError`
   with an explanation.
 - **Frame weights** (`msm.frame_weight_mapping`):
-  - `'cluster'` (default): each frame gets its state's MSM weight,
+  - `'cluster'`: each frame gets its state's MSM weight,
     `msm_weights[labels]`, exactly as in `msm.py`.
-  - `'normalized'`: the state weight is divided by the number of frames in the
+  - `'normalized'` (configured default): the state weight is divided by the number of frames in the
     state, so a state's frame weights sum to its MSM weight.
 
   The free-energy histogram is normalised in both cases. The difference is
@@ -399,7 +399,7 @@ FeatureParams(kind='custom', custom_function='my_feats.py:func', custom_selectio
 
 ## Differences from msm.py
 
-The weighted counts and CSN stationary weights follow the reference
+The weighted counts and CSN trimming follow the reference
 `adkexample/ticaWE_MSM/build_MarkovModels/msm.py` workflow.
 
 - Run paths, counts of runs/cycles/walkers and the tICA model are not
@@ -412,6 +412,7 @@ The weighted counts and CSN stationary weights follow the reference
   is missing (see [Methodology](#methodology)).
 - Caches are checked against the configuration instead of being reused just
   because a file exists.
+- With embedded HDF5 topologies, Cα distance columns use matching atom and residue identities in each run. An explicit topology PDB declares a common coordinate ordering for every run.
 - CSN errors are reported instead of silently producing weights.
 - GEXF files are written with a `.gexf` extension (`msm.py` used `.pkl`). Node
   attributes include the kcal/mol free energy, TIC centers and property
@@ -436,7 +437,7 @@ checks each step against an independent transcription of the reference
 - **Weighted counts** are exactly equal for `w2` and `w2w1`. The transition
   matrix, the CSN `calc_mult_weights` weights and the cluster weights also
   match.
-- **Default frame weights** equal `msm_weights[cluster_labels]`. The
+- **Explicit cluster frame weights** equal `msm_weights[cluster_labels]`. The
   normalized mapping preserves the state weights.
 - **Features** match mdtraj periodic distances. The RMSD of the reference
   frame is 0. The walker weights match the HDF5 file.

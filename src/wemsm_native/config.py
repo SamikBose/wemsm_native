@@ -125,7 +125,7 @@ class MSMParams:
     #                 (msm_weights[labels], as in the reference msm.py)
     # 'normalized' -> state weight divided by the number of frames in the
     #                 state, so per-frame weights sum to the state weight
-    frame_weight_mapping: str = 'cluster'
+    frame_weight_mapping: str = 'normalized'
     temperature: float = 300.0               # K, for kcal/mol free energies
     write_gexf: bool = True
     rebuild: bool = False

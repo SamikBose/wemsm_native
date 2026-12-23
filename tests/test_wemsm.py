@@ -130,6 +130,26 @@ class TestCountsAndWeights(unittest.TestCase):
         np.testing.assert_allclose(tot, sw)
 
 
+class TestFeatureMapping(unittest.TestCase):
+    def test_extra_atom_in_second_residue_preserves_ca_pair_order(self):
+        import mdtraj as md
+        from wemsm_native.features import remap_atoms
+
+        def topology(extra):
+            top = md.Topology()
+            chain = top.add_chain()
+            for i in range(3):
+                residue = top.add_residue('ALA', chain, resSeq=i+1)
+                if extra and i == 1:
+                    top.add_atom('N', md.element.nitrogen, residue)
+                top.add_atom('CA', md.element.carbon, residue)
+            return top
+
+        pairs = np.array([[0, 2], [1, 2]])
+        mapped = remap_atoms(pairs, topology(False), topology(True))
+        np.testing.assert_array_equal(mapped, [[0, 3], [2, 3]])
+
+
 class TestCSN(unittest.TestCase):
     def test_stationary_matches_eigenvector(self):
         T = np.array([[0.9, 0.1, 0.0], [0.1, 0.8, 0.3], [0.0, 0.1, 0.7]])
@@ -138,6 +158,17 @@ class TestCSN(unittest.TestCase):
         vals, vecs = np.linalg.eig(T)
         v = np.real(vecs[:, np.argmax(np.real(vals))])
         np.testing.assert_allclose(w, v / v.sum(), atol=1e-8)
+
+    def test_configured_histograms_preserve_state_mass(self):
+        from wemsm_native import MSMParams
+        self.assertEqual(MSMParams().frame_weight_mapping, 'normalized')
+
+    def test_periodic_and_rare_transitions(self):
+        for counts, expected in [(np.array([[0., 1.], [1., 0.]]), [0.5, 0.5]),
+                                 (np.array([[1., 2e-14], [1e-14, 1.]]), [2/3, 1/3])]:
+            weights, csn = msm.stationary_weights(counts)
+            np.testing.assert_allclose(weights, expected, atol=1e-13, rtol=1e-13)
+            np.testing.assert_allclose(csn.trim_transmat @ weights, weights)
 
     def test_empty_counts_raise(self):
         with self.assertRaises(msm.MSMError):
