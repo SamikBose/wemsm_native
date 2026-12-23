@@ -66,7 +66,7 @@ def unwrap_atoms(xyz: np.ndarray, box: Optional[np.ndarray]) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- #
-def load_topology(cfg: Config):
+def load_topology(cfg: Config, spec: Optional[RunSpec] = None):
     """mdtraj topology: ``cfg.topology_pdb`` or the JSON stored in the first HDF5."""
     import mdtraj as mdj
     if cfg.topology_pdb:
@@ -75,7 +75,7 @@ def load_topology(cfg: Config):
         return mdj.load_pdb(cfg.topology_pdb).topology
     import h5py
     from wepy.util.mdtraj import json_to_mdtraj_topology
-    first = cfg.run_specs()[0].h5_path
+    first = (spec or cfg.run_specs()[0]).h5_path
     with h5py.File(first, 'r') as f:
         if 'topology' not in f:
             raise KeyError(f'{first} stores no topology; set `topology_pdb` in the config')

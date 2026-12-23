@@ -11,9 +11,8 @@ Conventions (identical to the reference msm.py)
 * For a lineage window (w1, c1) -> (w2, c2) within one run:
     'w2'   : counts[x2, x1] += weight(w2, c2)
     'w2w1' : counts[x2, x1] += weight(w2, c2) / weight(w1, c1)
-* Stationary weights come from CSNAnalysis: trim to the main connected
-  component, then ``calc_mult_weights``. There is no fallback: any failure
-  raises ``MSMError`` explaining what went wrong.
+* CSNAnalysis selects the strongly connected component containing the most
+  sampled source. GTH elimination solves for its stationary weights.
 
 Frame-weight mapping
 --------------------
@@ -126,33 +125,40 @@ def make_csn(counts: np.ndarray):
 
 
 def stationary_weights(counts: np.ndarray, tol: float = 1e-10):
-    """CSN multiplication weights on the trimmed network.
+    """Stationary distribution of the CSN-trimmed chain, padded with zeros.
 
-    Returns (weights (n_clusters,), csn). States outside the main component
-    get weight 0.
+    Grassmann-Taksar-Heyman elimination uses off-diagonal transition rates
+    directly and remains applicable to periodic and nearly decomposable chains.
     """
+    if not np.isfinite(tol) or tol <= 0:
+        raise ValueError("stationarity tolerance must be finite and positive")
     csn = make_csn(counts)
-    try:
-        w = np.asarray(csn.calc_mult_weights(label='msm_weight', tol=tol),
-                       dtype=float).reshape(-1)
-    except Exception as exc:                                      # noqa: BLE001
-        raise MSMError(f'CSNAnalysis calc_mult_weights failed: '
-                       f'{type(exc).__name__}: {exc}') from exc
-    if w.shape != (counts.shape[0],):
-        raise MSMError(f'CSN returned {w.shape} weights for {counts.shape[0]} states')
-    if not np.all(np.isfinite(w)):
-        raise MSMError('CSN weights contain NaN/inf; the trimmed transition matrix '
-                       'is probably ill-conditioned (try fewer clusters)')
-    if np.any(w < -1e-12):
-        raise MSMError(f'CSN weights contain negative values (min {w.min():.3e})')
-    total = w.sum()
-    if not np.isclose(total, 1.0, atol=1e-6):
-        raise MSMError(f'CSN weights sum to {total:.8f}, not 1; calc_mult_weights '
-                       f'did not converge (tol={tol})')
-    n_trim = len(csn.trim_indices)
-    print(f'  [msm] main component {n_trim}/{counts.shape[0]} states; '
-          f'max weight {w.max():.3e}')
-    return np.clip(w, 0.0, None), csn
+    transition = csn.trim_transmat.toarray()
+    # GTH operates on a row-oriented matrix and only eliminates positive rates.
+    rates = np.array(transition.T, dtype=np.longdouble)
+    n = len(rates)
+    for i in range(n - 1):
+        remaining = slice(i + 1, n)
+        departure = rates[i, remaining].sum()
+        if departure <= 0:
+            raise MSMError("trimmed chain is reducible during GTH elimination")
+        rates[remaining, i] /= departure
+        rates[remaining, remaining] += np.outer(rates[remaining, i], rates[i, remaining])
+    weights = np.ones(n, dtype=np.longdouble)
+    for i in range(n - 2, -1, -1):
+        weights[i] = weights[i + 1:] @ rates[i + 1:, i]
+        # Overall scale is arbitrary. Bound the back substitution when a
+        # very rarely occupied state was chosen as the starting anchor.
+        if weights[i] > 1:
+            weights[i:] /= weights[i]
+    weights = np.asarray(weights / weights.sum(), dtype=float)
+    residual = np.max(np.abs(transition @ weights - weights))
+    if not np.isfinite(residual) or residual > tol:
+        raise MSMError(f"trimmed stationarity residual {residual:g} exceeds {tol:g}")
+    full = np.zeros(counts.shape[0])
+    full[csn.trim_indices] = weights
+    csn.add_attr('msm_weight', full)
+    return full, csn
 
 
 def free_energy(w: np.ndarray, temperature: Optional[float]) -> np.ndarray:

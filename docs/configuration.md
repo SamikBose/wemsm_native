@@ -112,8 +112,8 @@ an unexpectedly low count usually means the wrong chain.
 |---|---|---|
 | `lag` | `1` | MSM lag in WE cycles (no warning is issued for `> 1`) |
 | `scheme` | `'w2'` | `'w2'`: `counts[x2,x1] += w2`; `'w2w1'`: `+= w2/w1` |
-| `tol` | `1e-10` | CSNAnalysis `calc_mult_weights` tolerance |
-| `frame_weight_mapping` | `'cluster'` | `'cluster'` (= `msm.py`) or `'normalized'`, see [Methodology](../README.md#methodology) |
+| `tol` | `1e-10` | Maximum absolute stationarity residual on the trimmed matrix |
+| `frame_weight_mapping` | `'normalized'` | `'cluster'` (= `msm.py`) or `'normalized'`, see [Methodology](../README.md#methodology) |
 | `temperature` | `300.0` | K, for the kcal/mol free energies on GEXF nodes |
 | `write_gexf` | `True` | write full and trimmed CSN GEXF files |
 | `rebuild` | `False` | rebuild counts, T and CSN weights |

@@ -78,6 +78,36 @@ def ca_table(topology, chain_index: Optional[int] = None,
     return ''.join(seq), np.asarray(idxs, dtype=int), np.asarray(resseq, dtype=int)
 
 
+def remap_atoms(indices, reference, topology):
+    """Translate canonical feature columns to a run's HDF5 atom ordering."""
+    indices = np.asarray(indices, dtype=int)
+    unique, inverse = np.unique(indices, return_inverse=True)
+    if unique.size and (unique[0] < 0 or unique[-1] >= reference.n_atoms):
+        raise ValueError("feature atom index outside the reference topology")
+    if topology is reference:
+        return indices
+
+    def identity(atom):
+        residue = atom.residue
+        return residue.chain.index, residue.index, residue.resSeq, residue.name, atom.name
+
+    keys = [identity(reference.atom(int(i))) for i in unique]
+    if len(set(keys)) != len(keys):
+        raise ValueError("ambiguous feature atom identity in reference topology")
+    wanted = set(keys)
+    found = {}
+    for atom in topology.atoms:
+        key = identity(atom)
+        if key in wanted:
+            if key in found:
+                raise ValueError(f"ambiguous feature atom in run topology: {key}")
+            found[key] = atom.index
+    for key in keys:
+        if key not in found:
+            raise ValueError(f"feature atom missing from run topology: {key}")
+    return np.asarray([found[key] for key in keys], dtype=int)[inverse].reshape(indices.shape)
+
+
 def distance_features(pos: np.ndarray, box: Optional[np.ndarray],
                       pairs: np.ndarray) -> np.ndarray:
     """Minimum-image distances (nm).

@@ -43,6 +43,7 @@ class Pipeline:
         self._shapes: Dict[str, tuple] = {}
         self._windows: Dict[tuple, np.ndarray] = {}
         self._topology = None
+        self._run_topologies = {}
         self.plan = self._build_plan()
         self.plan.resolve()
 
@@ -56,7 +57,7 @@ class Pipeline:
     def _build_plan(self) -> Plan:
         cfg, p = self.cfg, Plan()
         f = cfg.features
-        topo = os.path.abspath(cfg.topology_pdb) if cfg.topology_pdb else 'hdf5'
+        topo = os.path.abspath(cfg.topology_pdb) if cfg.topology_pdb else 'per-run-hdf5-v1'
 
         uses_pair_item = f.kind == 'ca_distances' and not f.pairs_path
         if uses_pair_item:
@@ -114,7 +115,7 @@ class Pipeline:
         m = cfg.msm
         p.add(Item('msm', 'msm',
                    os.path.join(cfg.stage_dir('msm'), f'msm_{cfg.msm_tag}.pkl'),
-                   {'lag': m.lag, 'scheme': m.scheme, 'tol': m.tol,
+                   {'lag': m.lag, 'scheme': m.scheme, 'tol': m.tol, 'stationary_solver': 'gth',
                     'runs': self.labels, 'allow_contiguous_fallback': fb},
                    'msm.rebuild', m.rebuild,
                    upstream=['cluster'] + [f'weights:{l}' for l in self.labels]))
@@ -173,6 +174,13 @@ class Pipeline:
             self._topology = io.load_topology(self.cfg)
         return self._topology
 
+    def run_topology(self, spec):
+        if self.cfg.topology_pdb or spec == self.specs[0]:
+            return self.topology
+        if spec.label not in self._run_topologies:
+            self._run_topologies[spec.label] = io.load_topology(self.cfg, spec)
+        return self._run_topologies[spec.label]
+
     def shape(self, spec) -> tuple:
         if spec.label not in self._shapes:
             self._shapes[spec.label] = io.run_shape(spec)
@@ -224,9 +232,11 @@ class Pipeline:
         structs = []
         for s in self.specs:
             pos, box = io.read_frame(s, 0, 0)
-            structs.append({'label': s.label, 'pos': pos, 'box': box,
-                            'ca_idxs': ca, 'ca_resid': ca_resid})
-        return features.build_union_pairs(structs, f.cutoff_nm, f.min_seq_sep)
+            local = features.remap_atoms(ca, self.topology, self.run_topology(s))
+            structs.append({'label': s.label, 'pos': pos[local], 'box': box,
+                            'ca_idxs': np.arange(len(ca)), 'ca_resid': ca_resid})
+        ordinal_pairs = features.build_union_pairs(structs, f.cutoff_nm, f.min_seq_sep)
+        return ca[ordinal_pairs]
 
     def _pairs(self):
         f = self.cfg.features
@@ -249,12 +259,16 @@ class Pipeline:
                 and (n == f'features:{label}' or n.startswith(f'properties:{label}:'))]
         if requested not in todo:
             todo.append(requested)
+        topology = self.run_topology(spec)
         comps = []
         if f'features:{label}' in todo:
-            comps.append(features.feature_computer(self.cfg, self.topology, self._pairs()))
+            pairs = self._pairs()
+            if pairs is not None:
+                pairs = features.remap_atoms(pairs, self.topology, topology)
+            comps.append(features.feature_computer(self.cfg, topology, pairs))
         obs_needed = {n.split(':', 2)[2] for n in todo if n.startswith('properties:')}
         if obs_needed:
-            comps.extend(c for c in observables.computers(self.cfg, self.topology)
+            comps.extend(c for c in observables.computers(self.cfg, topology)
                          if c.name in obs_needed)
         result = io.extract_run(spec, comps)
         for c in comps:
@@ -314,7 +328,8 @@ class Pipeline:
         w, csn = msm.stationary_weights(counts, m.tol)
         return {'counts': counts, 'transmat': msm.transition_matrix(counts),
                 'revo_cluster_weights': msm.ensemble_cluster_weights(labels, weights, k),
-                'msm_weights': w, 'trim_indices': np.asarray(csn.trim_indices)}
+                'msm_weights': w, 'trim_indices': np.asarray(csn.trim_indices),
+                'trim_transmat': csn.trim_transmat.toarray()}
 
     # ------------------------------------------------------------------ #
     # stage entry points
